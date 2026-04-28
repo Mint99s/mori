@@ -39,6 +39,34 @@ DEEP_BLACK = (10, 10, 10)
 MIDNIGHT_BLUE = (25, 25, 112)
 FIRE_ORANGE = (255, 69, 0)
 
+# 末世UI面板颜色
+PANEL_BG = (25, 25, 25)  # 深灰黑色背景
+PANEL_BORDER = (80, 60, 40)  # 生锈边框色
+PANEL_BORDER_HIGHLIGHT = (120, 90, 60)  # 高光边框
+WARNING_BG = (60, 20, 20)  # 警告背景
+CRITICAL_BG = (80, 10, 10)  # 危急背景
+HEADER_BG = (40, 35, 30)  # 标题栏背景
+
+# 资源条颜色
+BAR_EMPTY = (30, 30, 30)
+BAR_FOOD = (180, 120, 60)
+BAR_WATER = (60, 100, 180)
+BAR_MEDICINE = (60, 160, 80)
+BAR_MORALE_HIGH = (80, 180, 80)
+BAR_MORALE_MEDIUM = (180, 160, 60)
+BAR_MORALE_LOW = (180, 80, 60)
+BAR_HEALTH_HIGH = (80, 180, 80)
+BAR_HEALTH_MEDIUM = (180, 140, 60)
+BAR_HEALTH_LOW = (180, 60, 60)
+
+# 闪烁警告配置
+WARNING_FLASH_SPEED = 15  # 闪烁速度（帧）
+WARNING_FLASH_INTENSITY = 0.7  # 闪烁强度
+
+# UI尺寸调整
+RESOURCE_PANEL_HEIGHT = 150  # 资源面板高度增加
+SURVIVOR_DETAIL_HEIGHT = 60  # 幸存者详情高度
+
 # 字体大小
 FONT_SIZE_SMALL = 16
 FONT_SIZE_MEDIUM = 24
@@ -53,17 +81,17 @@ RESOURCE_NAMES = {
     'medicine': '药品'
 }
 
-# 初始资源
+# 初始资源 - 降低初始资源，增加生存压力
 INITIAL_RESOURCES = {
-    'food': 50,
-    'water': 50,
-    'medicine': 20
+    'food': 25,
+    'water': 20,
+    'medicine': 8
 }
 
-# 每日资源消耗
+# 每日资源消耗 - 增加消耗，让资源更紧张
 DAILY_CONSUMPTION = {
-    'food': 2,  # 每人每天消耗食物
-    'water': 2,  # 每人每天消耗水
+    'food': 3,  # 每人每天消耗食物
+    'water': 4,  # 每人每天消耗水（水更重要）
     'medicine': 0  # 药品不自动消耗
 }
 
@@ -132,22 +160,22 @@ EXPLORATION_NAMES = {
     'nothing': '空无一物'
 }
 
-# 探索奖励
+# 探索奖励 - 降低奖励，让资源更难获取
 EXPLORATION_REWARDS = {
-    'success': {'food': (8, 15), 'water': (6, 12), 'medicine': (3, 8)},
-    'partial_success': {'food': (3, 7), 'water': (2, 5), 'medicine': (1, 3)},
-    'failure': {'food': (0, 0), 'water': (0, 0), 'medicine': (0, 0)},
-    'danger': {'food': (0, 2), 'water': (0, 1), 'medicine': (0, 0)},
+    'success': {'food': (5, 10), 'water': (4, 8), 'medicine': (1, 4)},
+    'partial_success': {'food': (2, 5), 'water': (1, 3), 'medicine': (0, 2)},
+    'failure': {'food': (0, 1), 'water': (0, 1), 'medicine': (0, 0)},
+    'danger': {'food': (0, 1), 'water': (0, 0), 'medicine': (0, 0)},
     'nothing': {'food': (0, 0), 'water': (0, 0), 'medicine': (0, 0)}
 }
 
-# 探索风险
+# 探索风险 - 增加风险，探索更危险
 EXPLORATION_RISK = {
-    'success': 0.1,  # 受伤概率
-    'partial_success': 0.2,
-    'failure': 0.3,
-    'danger': 0.7,
-    'nothing': 0.1
+    'success': 0.2,  # 受伤概率
+    'partial_success': 0.35,
+    'failure': 0.5,
+    'danger': 0.85,
+    'nothing': 0.15
 }
 
 # 随机事件

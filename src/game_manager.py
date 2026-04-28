@@ -227,8 +227,16 @@ class GameManager:
     
     def _generate_random_event(self):
         """生成随机事件"""
-        # 每天有40%概率发生事件
-        if random.random() < 0.4:
+        # 每天有65%概率发生事件 - 增加事件频率让游戏更紧张
+        event_chance = 0.65
+        
+        # 随着天数增加，事件概率也增加
+        if self.day > 30:
+            event_chance = 0.75
+        if self.day > 60:
+            event_chance = 0.85
+        
+        if random.random() < event_chance:
             event = RandomEvent()
             
             # 准备游戏状态

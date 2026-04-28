@@ -36,13 +36,13 @@ class RandomEvent:
         Returns:
             str: 事件类型
         """
-        # 事件权重
+        # 事件权重 - 调整为更多负面事件，让游戏更有挑战性
         type_weights = {
-            'positive': 0.15,
-            'negative': 0.25,
-            'neutral': 0.35,
-            'danger': 0.15,
-            'opportunity': 0.10
+            'positive': 0.10,  # 减少正面事件
+            'negative': 0.35,  # 增加负面事件
+            'neutral': 0.20,   # 减少中性事件
+            'danger': 0.25,    # 增加危险事件
+            'opportunity': 0.10 # 保持机会事件
         }
         
         rand_val = random.random()
@@ -52,7 +52,7 @@ class RandomEvent:
             if rand_val <= cumulative:
                 return event_type
         
-        return 'neutral'
+        return 'negative'  # 默认返回负面事件
     
     def _generate_description(self):
         """
@@ -290,93 +290,177 @@ class RandomEvent:
         self.is_resolved = True
         return result_text
     
-    # 各种事件效果方法
+    # 各种事件效果方法 - 强化后果
     def _positive_resource_bonus(self, resource_manager, survivors):
-        """正面事件：资源奖励"""
+        """正面事件：资源奖励 - 减少奖励"""
         bonus_resources = random.choice(RESOURCE_TYPES)
-        bonus_amount = random.randint(5, 15)
+        bonus_amount = random.randint(3, 8)  # 从5-15减少到3-8
         self.consequences['resource_changes'][bonus_resources] = bonus_amount
     
     def _positive_morale_boost(self, resource_manager, survivors):
-        """正面事件：士气提升"""
-        self.consequences['morale_changes'] = random.randint(10, 20)
+        """正面事件：士气提升 - 减少提升"""
+        self.consequences['morale_changes'] = random.randint(5, 12)  # 从10-20减少到5-12
     
     def _positive_heal_survivors(self, resource_manager, survivors):
-        """正面事件：治疗幸存者"""
+        """正面事件：治疗幸存者 - 减少治疗量"""
         for survivor in survivors:
             if survivor.health < 100:
-                heal_amount = random.randint(10, 30)
+                heal_amount = random.randint(5, 15)  # 从10-30减少到5-15
                 self.consequences['health_changes'][survivor.name] = heal_amount
                 break  # 只治疗一个
     
     def _negative_resource_loss(self, resource_manager, survivors):
-        """负面事件：资源损失"""
-        loss_resource = random.choice(RESOURCE_TYPES)
-        loss_amount = random.randint(3, 10)
-        self.consequences['resource_changes'][loss_resource] = -loss_amount
+        """负面事件：资源损失 - 增加损失"""
+        # 损失多种资源而不是一种
+        num_losses = random.randint(1, 2)
+        loss_types = random.sample(RESOURCE_TYPES, num_losses)
+        
+        for loss_resource in loss_types:
+            # 获取当前资源量，按百分比损失
+            current = resource_manager.get_resource(loss_resource) if resource_manager else 10
+            # 损失15%-35%的资源，或者固定最小值
+            loss_percent = random.uniform(0.15, 0.35)
+            loss_amount = max(random.randint(5, 15), int(current * loss_percent))
+            self.consequences['resource_changes'][loss_resource] = -loss_amount
     
     def _negative_morale_drop(self, resource_manager, survivors):
-        """负面事件：士气下降"""
-        self.consequences['morale_changes'] = random.randint(-15, -5)
+        """负面事件：士气下降 - 增加下降幅度"""
+        self.consequences['morale_changes'] = random.randint(-20, -10)  # 从-15--5增加到-20--10
     
     def _negative_health_damage(self, resource_manager, survivors):
-        """负面事件：健康伤害"""
+        """负面事件：健康伤害 - 增加伤害"""
         if survivors:
-            target = random.choice(survivors)
-            damage = random.randint(5, 15)
-            self.consequences['health_changes'][target.name] = -damage
+            # 可能伤害多人
+            num_targets = random.randint(1, min(2, len(survivors)))
+            targets = random.sample(survivors, num_targets)
+            for target in targets:
+                damage = random.randint(10, 25)  # 从5-15增加到10-25
+                self.consequences['health_changes'][target.name] = -damage
+            
+            # 可能感染疾病
+            if random.random() < 0.4:
+                self.consequences['disease_outbreak'] = True
     
     def _danger_attack(self, resource_manager, survivors, base):
-        """危险事件：袭击"""
-        # 资源损失
+        """危险事件：袭击 - 大幅增强"""
+        # 资源损失 - 按百分比损失
         for resource_type in RESOURCE_TYPES:
-            loss = random.randint(5, 15)
+            current = resource_manager.get_resource(resource_type) if resource_manager else 20
+            loss_percent = random.uniform(0.25, 0.50)
+            loss = max(random.randint(10, 25), int(current * loss_percent))
             self.consequences['resource_changes'][resource_type] = -loss
         
-        # 人员伤害
+        # 人员伤害 - 更多人受伤
         if survivors:
-            targets = random.sample(survivors, min(2, len(survivors)))
+            num_targets = random.randint(2, min(3, len(survivors)))
+            targets = random.sample(survivors, num_targets)
             for target in targets:
-                damage = random.randint(10, 25)
+                damage = random.randint(15, 35)  # 从10-25增加到15-35
                 self.consequences['health_changes'][target.name] = -damage
         
-        # 基地伤害
-        self.consequences['base_damage'] = random.randint(10, 30)
+        # 基地伤害 - 增加
+        self.consequences['base_damage'] = random.randint(20, 45)  # 从10-30增加到20-45
+        
+        # 士气下降
+        self.consequences['morale_changes'] = random.randint(-25, -15)
     
     def _danger_radiation(self, resource_manager, survivors, base):
-        """危险事件：辐射"""
+        """危险事件：辐射 - 大幅增强"""
         # 所有人生病风险
         self.consequences['disease_outbreak'] = True
+        # 士气下降 - 更多
+        self.consequences['morale_changes'] = random.randint(-30, -15)  # 从-20--10增加到-30--15
+        # 辐射直接造成健康伤害
+        if survivors:
+            for survivor in survivors:
+                damage = random.randint(5, 15)
+                if survivor.name in self.consequences['health_changes']:
+                    self.consequences['health_changes'][survivor.name] -= damage
+                else:
+                    self.consequences['health_changes'][survivor.name] = -damage
+    
+    def _danger_fire(self, resource_manager, survivors, base):
+        """危险事件：火灾 - 大幅增强"""
+        # 食物和药品损失 - 更多
+        current_food = resource_manager.get_resource('food') if resource_manager else 20
+        current_med = resource_manager.get_resource('medicine') if resource_manager else 10
+        
+        food_loss = max(random.randint(15, 35), int(current_food * random.uniform(0.3, 0.6)))
+        med_loss = max(random.randint(8, 20), int(current_med * random.uniform(0.25, 0.5)))
+        
+        self.consequences['resource_changes']['food'] = -food_loss
+        self.consequences['resource_changes']['medicine'] = -med_loss
+        
+        # 也损失水
+        current_water = resource_manager.get_resource('water') if resource_manager else 15
+        water_loss = max(random.randint(5, 15), int(current_water * random.uniform(0.1, 0.3)))
+        self.consequences['resource_changes']['water'] = -water_loss
+        
+        # 基地伤害 - 增加
+        self.consequences['base_damage'] = random.randint(25, 50)  # 从15-35增加到25-50
+        
         # 士气下降
         self.consequences['morale_changes'] = random.randint(-20, -10)
     
-    def _danger_fire(self, resource_manager, survivors, base):
-        """危险事件：火灾"""
-        # 食物和药品损失
-        self.consequences['resource_changes']['food'] = -random.randint(10, 25)
-        self.consequences['resource_changes']['medicine'] = -random.randint(5, 15)
-        # 基地伤害
-        self.consequences['base_damage'] = random.randint(15, 35)
-    
     def _opportunity_new_survivor(self, resource_manager, survivors):
-        """机会事件：新幸存者"""
+        """机会事件：新幸存者 - 新幸存者可能带有伤病"""
         # 创建新幸存者
         from survivor import Survivor
         new_survivor = Survivor()
+        
+        # 新幸存者可能不健康
+        if random.random() < 0.4:
+            new_survivor.health = random.randint(40, 70)
+            if random.random() < 0.5:
+                new_survivor.contract_disease()
+        
         self.consequences['new_survivor'] = new_survivor
     
     def _opportunity_hidden_cache(self, resource_manager, survivors):
-        """机会事件：隐藏物资"""
+        """机会事件：隐藏物资 - 减少奖励并增加风险"""
+        # 减少奖励
         for resource_type in RESOURCE_TYPES:
-            bonus = random.randint(8, 20)
+            bonus = random.randint(4, 12)  # 从8-20减少到4-12
             self.consequences['resource_changes'][resource_type] = bonus
+        
+        # 隐藏物资可能有陷阱或辐射
+        if random.random() < 0.35:
+            # 有人受伤
+            if survivors:
+                target = random.choice(survivors)
+                damage = random.randint(8, 20)
+                self.consequences['health_changes'][target.name] = -damage
+                
+                if random.random() < 0.3:
+                    target.contract_disease()
+                    self.consequences['disease_outbreak'] = True
     
     def _opportunity_trade(self, resource_manager, survivors):
-        """机会事件：交易"""
-        # 用一些资源换更多其他资源
-        self.consequences['resource_changes']['food'] = -5
-        self.consequences['resource_changes']['water'] = 15
-        self.consequences['morale_changes'] = 5
+        """机会事件：交易 - 调整交易条件"""
+        # 交易可能不那么划算
+        trade_type = random.randint(1, 3)
+        
+        if trade_type == 1:
+            # 用食物换水
+            self.consequences['resource_changes']['food'] = -random.randint(8, 15)
+            self.consequences['resource_changes']['water'] = random.randint(10, 18)
+        elif trade_type == 2:
+            # 用水换药品
+            self.consequences['resource_changes']['water'] = -random.randint(10, 18)
+            self.consequences['resource_changes']['medicine'] = random.randint(3, 7)
+        else:
+            # 用药品换食物和水
+            self.consequences['resource_changes']['medicine'] = -random.randint(3, 6)
+            self.consequences['resource_changes']['food'] = random.randint(8, 15)
+            self.consequences['resource_changes']['water'] = random.randint(8, 15)
+        
+        # 交易可能有风险
+        if random.random() < 0.25:
+            # 交易陷阱
+            self.consequences['morale_changes'] = random.randint(-10, -5)
+            if random.random() < 0.3 and survivors:
+                target = random.choice(survivors)
+                self.consequences['health_changes'][target.name] = -random.randint(5, 12)
     
     def __str__(self):
         """字符串表示"""

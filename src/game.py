@@ -14,8 +14,15 @@ from config import (
     WHITE, BLACK, GRAY, DARK_GRAY, LIGHT_GRAY, RED, GREEN, BLUE,
     YELLOW, ORANGE, BROWN, PURPLE, CYAN,
     NUCLEAR_GREEN, RADIATION_YELLOW, DUSTY_BROWN, RUST_RED, ASH_GRAY, DEEP_BLACK,
+    PANEL_BG, PANEL_BORDER, PANEL_BORDER_HIGHLIGHT,
+    WARNING_BG, CRITICAL_BG, HEADER_BG,
+    BAR_EMPTY, BAR_FOOD, BAR_WATER, BAR_MEDICINE,
+    BAR_MORALE_HIGH, BAR_MORALE_MEDIUM, BAR_MORALE_LOW,
+    BAR_HEALTH_HIGH, BAR_HEALTH_MEDIUM, BAR_HEALTH_LOW,
+    WARNING_FLASH_SPEED, WARNING_FLASH_INTENSITY,
+    RESOURCE_PANEL_HEIGHT, SURVIVOR_DETAIL_HEIGHT,
     FONT_SIZE_SMALL, FONT_SIZE_MEDIUM, FONT_SIZE_LARGE, FONT_SIZE_TITLE,
-    RESOURCE_TYPES, RESOURCE_NAMES,
+    RESOURCE_TYPES, RESOURCE_NAMES, DAILY_CONSUMPTION,
     IMAGES_DIR, ICON_SIZE, BUTTON_SIZE, CARD_SIZE, SURVIVOR_ICON_SIZE,
     RESOURCE_PANEL_POS, BASE_PANEL_POS, SURVIVOR_PANEL_POS,
     MORALE_PANEL_POS, ACTION_PANEL_POS, DAY_DISPLAY_POS, EVENT_PANEL_POS,
@@ -74,6 +81,13 @@ class Game:
         # 游戏日志显示
         self.log_scroll_offset = 0
         self.showing_log = False
+        
+        # 警告闪烁效果
+        self.warning_flash_timer = 0
+        self.warning_flash_visible = True
+        
+        # 帧计数器
+        self.frame_count = 0
     
     def _load_fonts(self):
         """加载字体"""
@@ -440,6 +454,13 @@ class Game:
     
     def _update(self):
         """更新游戏状态"""
+        # 帧计数
+        self.frame_count += 1
+        
+        # 更新警告闪烁
+        if self.frame_count % WARNING_FLASH_SPEED == 0:
+            self.warning_flash_visible = not self.warning_flash_visible
+        
         if self.paused or self.showing_event or self.showing_exploration_menu or self.showing_ending:
             return
         
@@ -503,158 +524,295 @@ class Game:
         self.screen.blit(text_surface, (x, y))
     
     def _render_resource_panel(self):
-        """渲染资源面板"""
+        """渲染资源面板 - 改进版"""
         x, y = RESOURCE_PANEL_POS
-        panel_width = 250
-        panel_height = 100
+        panel_width = 280
+        panel_height = RESOURCE_PANEL_HEIGHT  # 150
         
-        # 背景
+        # 背景 - 末世风格
         bg_rect = pygame.Rect(x, y, panel_width, panel_height)
-        pygame.draw.rect(self.screen, DARK_GRAY, bg_rect)
-        pygame.draw.rect(self.screen, ASH_GRAY, bg_rect, 2)
+        
+        # 检查是否有危急资源，决定是否闪烁
+        resources = self.game_manager.get_resources_status()
+        has_critical = any(r['is_critical'] for r in resources.values())
+        has_low = any(r['is_low'] for r in resources.values())
+        
+        # 绘制背景
+        if has_critical and self.warning_flash_visible:
+            # 危急状态闪烁红色背景
+            pygame.draw.rect(self.screen, CRITICAL_BG, bg_rect)
+            pygame.draw.rect(self.screen, RED, bg_rect, 3)
+        elif has_low and self.warning_flash_visible:
+            # 低资源状态闪烁橙色边框
+            pygame.draw.rect(self.screen, PANEL_BG, bg_rect)
+            pygame.draw.rect(self.screen, ORANGE, bg_rect, 2)
+        else:
+            # 正常状态
+            pygame.draw.rect(self.screen, PANEL_BG, bg_rect)
+            pygame.draw.rect(self.screen, PANEL_BORDER, bg_rect, 2)
+        
+        # 标题栏
+        header_rect = pygame.Rect(x, y, panel_width, 35)
+        pygame.draw.rect(self.screen, HEADER_BG, header_rect)
+        pygame.draw.line(self.screen, PANEL_BORDER_HIGHLIGHT, (x, y+35), (x+panel_width, y+35), 2)
         
         # 标题
-        title = self.fonts['medium'].render("资源", True, WHITE)
-        self.screen.blit(title, (x + 10, y + 5))
+        title = self.fonts['medium'].render("  资源储备", True, RADIATION_YELLOW)
+        self.screen.blit(title, (x + 5, y + 5))
         
-        # 资源图标和数值
-        resources = self.game_manager.get_resources_status()
-        icon_y = y + 40
+        # 计算每日消耗
+        alive_survivors = self.game_manager.get_alive_survivors()
+        num_survivors = len(alive_survivors)
+        
+        # 资源条垂直排列
+        bar_start_y = y + 45
+        bar_height = 28
+        bar_spacing = 5
+        
+        # 资源条颜色映射
+        bar_colors = {
+            'food': BAR_FOOD,
+            'water': BAR_WATER,
+            'medicine': BAR_MEDICINE
+        }
+        
+        resource_names_local = {
+            'food': '食物',
+            'water': '水源',
+            'medicine': '药品'
+        }
         
         for i, resource_type in enumerate(RESOURCE_TYPES):
             resource = resources[resource_type]
-            icon_x = x + 20 + i * 80
+            bar_y = bar_start_y + i * (bar_height + bar_spacing)
             
-            # 尝试绘制图标
-            icon_key = f"icon_{resource_type}"
-            if self.images.get(icon_key):
-                # 缩放图标
-                icon = pygame.transform.scale(self.images[icon_key], (40, 40))
-                self.screen.blit(icon, (icon_x, icon_y))
+            # 资源条背景
+            bar_bg_rect = pygame.Rect(x + 15, bar_y, panel_width - 30, bar_height)
+            pygame.draw.rect(self.screen, BAR_EMPTY, bar_bg_rect)
+            
+            # 资源条填充
+            fill_width = int((panel_width - 30) * resource['percentage'])
+            if fill_width > 0:
+                bar_color = bar_colors.get(resource_type, GRAY)
+                
+                # 危急或低资源时闪烁
+                if resource['is_critical'] and self.warning_flash_visible:
+                    # 危急状态闪烁红色
+                    pygame.draw.rect(self.screen, RED, (x + 15, bar_y, fill_width, bar_height))
+                elif resource['is_low'] and self.warning_flash_visible:
+                    # 低资源状态闪烁橙色
+                    pygame.draw.rect(self.screen, ORANGE, (x + 15, bar_y, fill_width, bar_height))
+                else:
+                    pygame.draw.rect(self.screen, bar_color, (x + 15, bar_y, fill_width, bar_height))
+            
+            # 资源条边框
+            pygame.draw.rect(self.screen, PANEL_BORDER_HIGHLIGHT, bar_bg_rect, 1)
+            
+            # 资源名称和数值
+            name = resource_names_local.get(resource_type, resource_type)
+            daily_consumption = DAILY_CONSUMPTION.get(resource_type, 0) * num_survivors
+            
+            # 左侧：名称
+            name_text = self.fonts['small'].render(f" {name}", True, WHITE)
+            self.screen.blit(name_text, (x + 18, bar_y + 5))
+            
+            # 右侧：当前/最大 和 每日消耗
+            amount_str = f"{resource['amount']}/{resource['max']}"
+            if daily_consumption > 0:
+                amount_str += f"  (-{daily_consumption}/天)"
+            
+            # 根据状态选择颜色
+            if resource['is_critical']:
+                text_color = RED
+            elif resource['is_low']:
+                text_color = YELLOW
             else:
-                # 绘制颜色方块
-                colors = {'food': ORANGE, 'water': BLUE, 'medicine': GREEN}
-                color = colors.get(resource_type, GRAY)
-                pygame.draw.rect(self.screen, color, (icon_x, icon_y, 40, 40))
-                pygame.draw.rect(self.screen, WHITE, (icon_x, icon_y, 40, 40), 2)
+                text_color = WHITE
             
-            # 资源名称
-            name_text = self.fonts['small'].render(resource['name'], True, WHITE)
-            self.screen.blit(name_text, (icon_x, icon_y + 45))
+            amount_text = self.fonts['small'].render(amount_str, True, text_color)
+            amount_x = x + panel_width - 20 - amount_text.get_width()
+            self.screen.blit(amount_text, (amount_x, bar_y + 5))
             
-            # 资源数值
-            amount_text = self.fonts['small'].render(
-                f"{resource['amount']}/{resource['max']}", 
-                True, 
-                RED if resource['is_critical'] else (YELLOW if resource['is_low'] else WHITE)
-            )
-            self.screen.blit(amount_text, (icon_x, icon_y + 60))
+            # 百分比显示
+            percent_str = f"{int(resource['percentage'] * 100)}%"
+            percent_text = self.fonts['small'].render(percent_str, True, LIGHT_GRAY)
+            # 居中显示
+            percent_x = x + 15 + (panel_width - 30 - percent_text.get_width()) // 2
+            self.screen.blit(percent_text, (percent_x, bar_y + 5))
     
     def _render_base_panel(self):
-        """渲染基地面板"""
+        """渲染基地面板 - 改进版"""
         x, y = BASE_PANEL_POS
-        panel_width = 250
-        panel_height = 120
+        # 调整位置，因为资源面板变大了
+        y = RESOURCE_PANEL_POS[1] + RESOURCE_PANEL_HEIGHT + 10
+        panel_width = 280
+        panel_height = 130
         
-        # 背景
+        base = self.game_manager.base
+        
+        # 检查基地健康状态
+        base_critical = base.health < 30
+        base_low = base.health < 60
+        
+        # 背景 - 末世风格
         bg_rect = pygame.Rect(x, y, panel_width, panel_height)
-        pygame.draw.rect(self.screen, DARK_GRAY, bg_rect)
-        pygame.draw.rect(self.screen, ASH_GRAY, bg_rect, 2)
+        
+        if base_critical and self.warning_flash_visible:
+            # 危急状态闪烁
+            pygame.draw.rect(self.screen, CRITICAL_BG, bg_rect)
+            pygame.draw.rect(self.screen, RED, bg_rect, 3)
+        else:
+            pygame.draw.rect(self.screen, PANEL_BG, bg_rect)
+            pygame.draw.rect(self.screen, PANEL_BORDER, bg_rect, 2)
+        
+        # 标题栏
+        header_rect = pygame.Rect(x, y, panel_width, 35)
+        pygame.draw.rect(self.screen, HEADER_BG, header_rect)
+        pygame.draw.line(self.screen, PANEL_BORDER_HIGHLIGHT, (x, y+35), (x+panel_width, y+35), 2)
         
         # 标题
-        title = self.fonts['medium'].render("基地", True, WHITE)
-        self.screen.blit(title, (x + 10, y + 5))
+        title = self.fonts['medium'].render("  避难所基地", True, DUSTY_BROWN)
+        self.screen.blit(title, (x + 5, y + 5))
         
         # 基地图标
-        base = self.game_manager.base
         icon_key = f"base_level_{base.level}"
         
+        icon_x = x + 15
+        icon_y = y + 45
+        
         if self.images.get(icon_key):
-            icon = pygame.transform.scale(self.images[icon_key], (50, 50))
-            self.screen.blit(icon, (x + 10, y + 40))
+            icon = pygame.transform.scale(self.images[icon_key], (45, 45))
+            self.screen.blit(icon, (icon_x, icon_y))
         else:
             # 绘制简单的基地图形
-            pygame.draw.rect(self.screen, DUSTY_BROWN, (x + 10, y + 50, 50, 40))
-            pygame.draw.polygon(self.screen, RUST_RED, [(x+10, y+50), (x+35, y+35), (x+60, y+50)])
+            pygame.draw.rect(self.screen, DUSTY_BROWN, (icon_x + 5, icon_y + 15, 35, 30))
+            pygame.draw.polygon(self.screen, RUST_RED, [(icon_x+5, icon_y+15), (icon_x+22, icon_y), (icon_x+40, icon_y+15)])
         
         # 基地信息
-        info_x = x + 80
-        info_y = y + 40
+        info_x = x + 75
+        info_y = y + 45
         
         # 等级
         level_text = self.fonts['small'].render(f"等级: {base.level}/5", True, NUCLEAR_GREEN)
         self.screen.blit(level_text, (info_x, info_y))
         
-        # 健康度
-        health_color = GREEN if base.health > 70 else (YELLOW if base.health > 30 else RED)
-        health_text = self.fonts['small'].render(f"健康: {base.health}%", True, health_color)
-        self.screen.blit(health_text, (info_x, info_y + 20))
+        # 健康度条
+        health_bar_width = 180
+        health_bar_height = 14
+        health_bar_x = x + 15
+        health_bar_y = y + 95
+        
+        # 健康条背景
+        pygame.draw.rect(self.screen, BAR_EMPTY, (health_bar_x, health_bar_y, health_bar_width, health_bar_height))
+        
+        # 健康条填充
+        health_percent = base.health / 100
+        fill_width = int(health_bar_width * health_percent)
+        
+        if base_critical:
+            health_color = BAR_HEALTH_LOW
+            if self.warning_flash_visible:
+                pygame.draw.rect(self.screen, RED, (health_bar_x, health_bar_y, fill_width, health_bar_height))
+            else:
+                pygame.draw.rect(self.screen, health_color, (health_bar_x, health_bar_y, fill_width, health_bar_height))
+        elif base_low:
+            health_color = BAR_HEALTH_MEDIUM
+            pygame.draw.rect(self.screen, health_color, (health_bar_x, health_bar_y, fill_width, health_bar_height))
+        else:
+            health_color = BAR_HEALTH_HIGH
+            pygame.draw.rect(self.screen, health_color, (health_bar_x, health_bar_y, fill_width, health_bar_height))
+        
+        # 健康条边框
+        pygame.draw.rect(self.screen, PANEL_BORDER_HIGHLIGHT, (health_bar_x, health_bar_y, health_bar_width, health_bar_height), 1)
+        
+        # 健康度数值
+        health_text = self.fonts['small'].render(f"健康: {base.health}%", True, WHITE)
+        self.screen.blit(health_text, (health_bar_x + 5, health_bar_y - 1))
         
         # 防御力和舒适度
-        defense_text = self.fonts['small'].render(f"防御: {base.get_defense()}", True, WHITE)
-        self.screen.blit(defense_text, (info_x, info_y + 40))
+        defense_text = self.fonts['small'].render(f"防御: {base.get_defense()}", True, LIGHT_GRAY)
+        self.screen.blit(defense_text, (info_x, info_y + 18))
         
-        comfort_text = self.fonts['small'].render(f"舒适: {base.get_comfort()}", True, WHITE)
-        self.screen.blit(comfort_text, (info_x + 80, info_y + 40))
+        comfort_text = self.fonts['small'].render(f"舒适: {base.get_comfort()}", True, LIGHT_GRAY)
+        self.screen.blit(comfort_text, (info_x + 90, info_y + 18))
         
         # 升级费用显示
         upgrade_cost = base.get_upgrade_cost()
         if upgrade_cost:
-            cost_text = "升级需: "
+            cost_text = "升级: "
             cost_parts = []
             for res_type, amount in upgrade_cost.items():
                 if amount > 0:
-                    cost_parts.append(f"{RESOURCE_NAMES.get(res_type, res_type)}:{amount}")
+                    res_name = RESOURCE_NAMES.get(res_type, res_type)
+                    cost_parts.append(f"{res_name}:{amount}")
             cost_text += " ".join(cost_parts)
             
             cost_surface = self.fonts['small'].render(cost_text, True, ORANGE)
-            self.screen.blit(cost_surface, (x + 10, y + panel_height - 25))
+            self.screen.blit(cost_surface, (x + 15, y + panel_height - 18))
     
     def _render_survivor_panel(self):
-        """渲染幸存者面板"""
+        """渲染幸存者面板 - 改进版"""
         x, y = SURVIVOR_PANEL_POS
-        panel_width = 250
-        panel_height = 230
+        # 调整位置，在基地面板下方
+        y = RESOURCE_PANEL_POS[1] + RESOURCE_PANEL_HEIGHT + 10 + 130 + 10
+        panel_width = 280
+        panel_height = 250
         
         # 背景
         bg_rect = pygame.Rect(x, y, panel_width, panel_height)
-        pygame.draw.rect(self.screen, DARK_GRAY, bg_rect)
-        pygame.draw.rect(self.screen, ASH_GRAY, bg_rect, 2)
+        pygame.draw.rect(self.screen, PANEL_BG, bg_rect)
+        pygame.draw.rect(self.screen, PANEL_BORDER, bg_rect, 2)
+        
+        # 标题栏
+        header_rect = pygame.Rect(x, y, panel_width, 35)
+        pygame.draw.rect(self.screen, HEADER_BG, header_rect)
+        pygame.draw.line(self.screen, PANEL_BORDER_HIGHLIGHT, (x, y+35), (x+panel_width, y+35), 2)
         
         # 标题
         alive_count = len(self.game_manager.get_alive_survivors())
         total_count = len(self.game_manager.survivors)
-        title = self.fonts['medium'].render(f"幸存者 ({alive_count}/{total_count})", True, WHITE)
-        self.screen.blit(title, (x + 10, y + 5))
+        title = self.fonts['medium'].render(f"  幸存者 ({alive_count}/{total_count})", True, ASH_GRAY)
+        self.screen.blit(title, (x + 5, y + 5))
         
         # 幸存者列表
         survivors = self.game_manager.survivors
-        start_y = y + 40
-        line_height = 45
+        start_y = y + 45
+        line_height = 52
         
-        for i, survivor in enumerate(survivors[:5]):  # 最多显示5个
+        for i, survivor in enumerate(survivors[:4]):  # 最多显示4个
             survivor_y = start_y + i * line_height
+            
+            # 幸存者条目背景
+            entry_rect = pygame.Rect(x + 5, survivor_y, panel_width - 10, line_height - 2)
             
             # 确定状态和颜色
             if survivor.is_dead:
                 state = 'dead'
                 state_color = DARK_GRAY
+                entry_bg = DARK_GRAY
             elif survivor.health < 30:
                 state = 'critical'
                 state_color = RED
+                entry_bg = CRITICAL_BG if self.warning_flash_visible else PANEL_BG
             elif survivor.diseases or survivor.is_injured:
                 state = 'sick' if survivor.diseases else 'injured'
                 state_color = PURPLE if survivor.diseases else YELLOW
+                entry_bg = PANEL_BG
             else:
                 state = 'healthy'
                 state_color = NUCLEAR_GREEN
+                entry_bg = PANEL_BG
+            
+            # 绘制条目背景
+            pygame.draw.rect(self.screen, entry_bg, entry_rect)
+            pygame.draw.rect(self.screen, PANEL_BORDER, entry_rect, 1)
             
             # 绘制图标
             icon_key = f"survivor_{state}"
-            icon_rect = pygame.Rect(x + 10, survivor_y, 35, 35)
+            icon_rect = pygame.Rect(x + 10, survivor_y + 5, 38, 38)
             
             if self.images.get(icon_key):
-                icon = pygame.transform.scale(self.images[icon_key], (35, 35))
+                icon = pygame.transform.scale(self.images[icon_key], (38, 38))
                 self.screen.blit(icon, (icon_rect.x, icon_rect.y))
             else:
                 pygame.draw.rect(self.screen, state_color, icon_rect)
@@ -662,80 +820,136 @@ class Game:
             
             # 高亮选中的幸存者
             if self.selected_survivor == survivor:
-                pygame.draw.rect(self.screen, YELLOW, icon_rect, 3)
+                pygame.draw.rect(self.screen, RADIATION_YELLOW, icon_rect, 3)
             
             # 幸存者名称
+            name_color = GRAY if survivor.is_dead else WHITE
             name_text = self.fonts['small'].render(
                 f"{survivor.name} ({survivor.age}岁)", 
                 True, 
-                GRAY if survivor.is_dead else WHITE
+                name_color
             )
-            self.screen.blit(name_text, (x + 50, survivor_y + 5))
+            self.screen.blit(name_text, (x + 55, survivor_y + 5))
             
             # 状态条（健康）
-            health_bar_width = 100
-            health_bar_height = 8
-            health_bar_x = x + 50
-            health_bar_y = survivor_y + 25
+            health_bar_width = 120
+            health_bar_height = 12
+            health_bar_x = x + 55
+            health_bar_y = survivor_y + 28
             
             # 背景
-            pygame.draw.rect(self.screen, DARK_GRAY, (health_bar_x, health_bar_y, health_bar_width, health_bar_height))
+            pygame.draw.rect(self.screen, BAR_EMPTY, (health_bar_x, health_bar_y, health_bar_width, health_bar_height))
             
             # 填充
             health_percent = survivor.health / 100
-            fill_color = GREEN if health_percent > 0.7 else (YELLOW if health_percent > 0.3 else RED)
-            pygame.draw.rect(self.screen, fill_color, 
-                           (health_bar_x, health_bar_y, int(health_bar_width * health_percent), health_bar_height))
+            fill_width = int(health_bar_width * health_percent)
+            
+            if survivor.health < 30:
+                fill_color = BAR_HEALTH_LOW
+                if self.warning_flash_visible:
+                    pygame.draw.rect(self.screen, RED, (health_bar_x, health_bar_y, fill_width, health_bar_height))
+                else:
+                    pygame.draw.rect(self.screen, fill_color, (health_bar_x, health_bar_y, fill_width, health_bar_height))
+            elif survivor.health < 60:
+                fill_color = BAR_HEALTH_MEDIUM
+                pygame.draw.rect(self.screen, fill_color, (health_bar_x, health_bar_y, fill_width, health_bar_height))
+            else:
+                fill_color = BAR_HEALTH_HIGH
+                pygame.draw.rect(self.screen, fill_color, (health_bar_x, health_bar_y, fill_width, health_bar_height))
             
             # 边框
-            pygame.draw.rect(self.screen, WHITE, (health_bar_x, health_bar_y, health_bar_width, health_bar_height), 1)
+            pygame.draw.rect(self.screen, PANEL_BORDER_HIGHLIGHT, (health_bar_x, health_bar_y, health_bar_width, health_bar_height), 1)
             
-            # 探索状态指示
+            # 健康数值
+            health_text = self.fonts['small'].render(f"{survivor.health}%", True, LIGHT_GRAY)
+            self.screen.blit(health_text, (health_bar_x + health_bar_width + 5, health_bar_y + 1))
+            
+            # 状态指示（疾病/受伤/探索）
+            status_parts = []
+            if survivor.diseases:
+                status_parts.append("病")
+            if survivor.is_injured:
+                status_parts.append("伤")
             if survivor.is_exploring:
-                exploring_text = self.fonts['small'].render("探索中", True, CYAN)
-                self.screen.blit(exploring_text, (x + 160, survivor_y + 10))
+                status_parts.append("探")
+            
+            if status_parts:
+                status_text = self.fonts['small'].render("/".join(status_parts), True, YELLOW)
+                self.screen.blit(status_text, (x + panel_width - 45, survivor_y + 5))
     
     def _render_morale_panel(self):
-        """渲染士气面板"""
+        """渲染士气面板 - 改进版"""
         x, y = MORALE_PANEL_POS
-        panel_width = 250
-        panel_height = 60
+        # 调整位置，在幸存者面板下方
+        y = RESOURCE_PANEL_POS[1] + RESOURCE_PANEL_HEIGHT + 10 + 130 + 10 + 250 + 10
+        panel_width = 280
+        panel_height = 80
         
         # 背景
         bg_rect = pygame.Rect(x, y, panel_width, panel_height)
-        pygame.draw.rect(self.screen, DARK_GRAY, bg_rect)
-        pygame.draw.rect(self.screen, ASH_GRAY, bg_rect, 2)
+        pygame.draw.rect(self.screen, PANEL_BG, bg_rect)
+        pygame.draw.rect(self.screen, PANEL_BORDER, bg_rect, 2)
+        
+        # 标题栏
+        header_rect = pygame.Rect(x, y, panel_width, 35)
+        pygame.draw.rect(self.screen, HEADER_BG, header_rect)
+        pygame.draw.line(self.screen, PANEL_BORDER_HIGHLIGHT, (x, y+35), (x+panel_width, y+35), 2)
         
         # 标题
-        title = self.fonts['medium'].render("士气", True, WHITE)
-        self.screen.blit(title, (x + 10, y + 5))
+        title = self.fonts['medium'].render("  队伍士气", True, ASH_GRAY)
+        self.screen.blit(title, (x + 5, y + 5))
         
         # 平均士气
         avg_morale = self.game_manager.get_average_morale()
         
         # 士气条
-        bar_width = 200
-        bar_height = 20
-        bar_x = x + 25
-        bar_y = y + 30
+        bar_width = 240
+        bar_height = 22
+        bar_x = x + 20
+        bar_y = y + 48
         
         # 背景
-        pygame.draw.rect(self.screen, DARK_GRAY, (bar_x, bar_y, bar_width, bar_height))
+        pygame.draw.rect(self.screen, BAR_EMPTY, (bar_x, bar_y, bar_width, bar_height))
         
         # 填充
         morale_percent = avg_morale / 100
-        fill_color = GREEN if morale_percent > 0.7 else (YELLOW if morale_percent > 0.3 else RED)
-        pygame.draw.rect(self.screen, fill_color,
-                        (bar_x, bar_y, int(bar_width * morale_percent), bar_height))
+        fill_width = int(bar_width * morale_percent)
+        
+        if avg_morale < 30:
+            fill_color = BAR_MORALE_LOW
+            if self.warning_flash_visible:
+                pygame.draw.rect(self.screen, RED, (bar_x, bar_y, fill_width, bar_height))
+            else:
+                pygame.draw.rect(self.screen, fill_color, (bar_x, bar_y, fill_width, bar_height))
+        elif avg_morale < 60:
+            fill_color = BAR_MORALE_MEDIUM
+            pygame.draw.rect(self.screen, fill_color, (bar_x, bar_y, fill_width, bar_height))
+        else:
+            fill_color = BAR_MORALE_HIGH
+            pygame.draw.rect(self.screen, fill_color, (bar_x, bar_y, fill_width, bar_height))
         
         # 边框
-        pygame.draw.rect(self.screen, WHITE, (bar_x, bar_y, bar_width, bar_height), 2)
+        pygame.draw.rect(self.screen, PANEL_BORDER_HIGHLIGHT, (bar_x, bar_y, bar_width, bar_height), 1)
         
         # 数值
         morale_text = self.fonts['small'].render(f"{int(avg_morale)}%", True, WHITE)
         text_x = bar_x + (bar_width - morale_text.get_width()) // 2
         text_y = bar_y + (bar_height - morale_text.get_height()) // 2
         self.screen.blit(morale_text, (text_x, text_y))
+        
+        # 士气状态描述
+        if avg_morale >= 70:
+            status_text = "士气高昂"
+            status_color = BAR_MORALE_HIGH
+        elif avg_morale >= 40:
+            status_text = "士气平稳"
+            status_color = BAR_MORALE_MEDIUM
+        else:
+            status_text = "士气低落"
+            status_color = BAR_MORALE_LOW
+        
+        status_surface = self.fonts['small'].render(status_text, True, status_color)
+        self.screen.blit(status_surface, (x + panel_width - status_surface.get_width() - 20, y + 8))
     
     def _render_action_buttons(self):
         """渲染操作按钮"""
